@@ -1,0 +1,413 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#101827" />
+    <title>Petrobras • Painel de Estudos</title>
+    <link rel="stylesheet" href="styles.css" />
+    <style>
+      /* Layout do quadro: 3 colunas em cima e "A fazer" embaixo ocupando toda a largura */
+      #board.kanban {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 16px;
+        align-items: start;
+      }
+
+      #board.kanban .kanban-column[data-status="doing"] {
+        grid-column: 1;
+        grid-row: 1;
+      }
+      #board.kanban .kanban-column[data-status="review"] {
+        grid-column: 2;
+        grid-row: 1;
+      }
+      #board.kanban .kanban-column[data-status="done"] {
+        grid-column: 3;
+        grid-row: 1;
+      }
+
+      #board.kanban .kanban-column[data-status="todo"] {
+        grid-column: 1 / -1;
+        grid-row: 2;
+        width: 100%;
+        max-width: none;
+        margin-top: 8px;
+      }
+
+      /* Grade horizontal para os tópicos de nível 1 dentro de "A fazer" */
+      #board.kanban .kanban-column[data-status="todo"] .column-cards {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+        gap: 12px;
+        align-items: start;
+      }
+
+      /* Responsividade para telas menores */
+      @media (max-width: 960px) {
+        #board.kanban {
+          grid-template-columns: 1fr;
+        }
+        #board.kanban .kanban-column[data-status="doing"],
+        #board.kanban .kanban-column[data-status="review"],
+        #board.kanban .kanban-column[data-status="done"],
+        #board.kanban .kanban-column[data-status="todo"] {
+          grid-column: 1;
+          grid-row: auto;
+        }
+      }
+
+      /* Estilos para os grupos recolhíveis na coluna "A fazer" */
+      .todo-group {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 10px;
+        margin-bottom: 0;
+        overflow: hidden;
+        transition:
+          box-shadow 0.2s ease,
+          border-color 0.2s ease;
+      }
+      .todo-group:hover {
+        border-color: #cbd5e1;
+        box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05);
+      }
+      .todo-group-summary {
+        list-style: none;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 12px 14px;
+        cursor: pointer;
+        user-select: none;
+        background: #f8fafc;
+        transition: background 0.15s ease;
+      }
+      .todo-group-summary::-webkit-details-marker {
+        display: none;
+      }
+      .todo-group-summary:hover {
+        background: #f1f5f9;
+      }
+      .todo-group[open] .todo-group-summary {
+        border-bottom: 1px solid #e2e8f0;
+        background: #ffffff;
+      }
+      .todo-group-info {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        min-width: 0;
+      }
+      .todo-group-info .block-tag {
+        align-self: flex-start;
+        font-size: 10px;
+        padding: 2px 6px;
+      }
+      .todo-group-title {
+        font-size: 13px;
+        font-weight: 600;
+        color: #1e293b;
+        line-height: 1.3;
+      }
+      .todo-group-right {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-shrink: 0;
+      }
+      .todo-group-count {
+        background: #e2e8f0;
+        color: #475569;
+        font-size: 11px;
+        font-weight: 700;
+        padding: 2px 8px;
+        border-radius: 999px;
+      }
+      .todo-chevron {
+        font-size: 12px;
+        color: #64748b;
+        transition: transform 0.2s ease;
+      }
+      .todo-group[open] .todo-chevron {
+        transform: rotate(180deg);
+      }
+      .todo-group-body {
+        padding: 10px;
+        background: #f8fafc;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        max-height: 360px;
+        overflow-y: auto;
+      }
+      .todo-group-body .topic-card {
+        margin-bottom: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar" id="sidebar">
+        <div class="brand">
+          <div class="brand-mark">P</div>
+          <div><strong>Petrobras</strong><small>PAINEL DE ESTUDOS</small></div>
+        </div>
+        <button class="nav-item active" data-view="board">
+          <span>▦</span> Quadro Kanban
+        </button>
+        <button class="nav-item" data-view="completed">
+          <span>✓</span> Assuntos concluídos <b id="completed-count">0</b>
+        </button>
+        <button class="nav-item" data-view="topics">
+          <span>◉</span> Mapa de assuntos
+        </button>
+        <div class="side-divider"></div>
+        <div class="side-heading">SEU DESEMPENHO</div>
+        <div class="side-stat">
+          <span>Progresso geral</span><strong id="overall-pct">0%</strong>
+        </div>
+        <div class="progress-track"><i id="overall-bar"></i></div>
+        <div class="side-stat">
+          <span>Questões resolvidas</span
+          ><strong id="total-questions">0</strong>
+        </div>
+        <div class="side-stat">
+          <span>Pontos acumulados</span><strong id="total-points">0</strong>
+        </div>
+        <div class="side-divider"></div>
+        <div class="side-heading">FERRAMENTAS</div>
+        <button class="side-link" id="export-btn">
+          ↓ Exportar banco SQLite
+        </button>
+        <label class="side-link file-label"
+          >↑ Importar banco SQLite<input
+            type="file"
+            id="import-file"
+            accept=".sqlite,.db"
+        /></label>
+        <button class="side-link" id="reset-btn">
+          ↺ Restaurar dados iniciais
+        </button>
+        <div class="sidebar-foot">
+          Seus dados são armazenados neste navegador.<br />Faça backups
+          periódicos do SQLite.
+        </div>
+      </aside>
+
+      <main class="main">
+        <header class="topbar">
+          <button class="mobile-menu" id="mobile-menu">☰</button>
+          <div>
+            <div class="eyebrow">ÊNFASE 4 · ANALISTA DE SISTEMAS</div>
+            <h1 id="page-title">Quadro de estudos</h1>
+          </div>
+          <div class="top-actions">
+            <div class="search-wrap">
+              <span class="search-icon">⌕</span
+              ><input
+                id="search"
+                class="search"
+                type="search"
+                placeholder="Buscar por qualquer parte do assunto..."
+                aria-label="Buscar assunto"
+              /><button
+                id="clear-search"
+                class="clear-search"
+                type="button"
+                aria-label="Limpar busca"
+                title="Limpar busca"
+              >
+                ×
+              </button>
+            </div>
+            <button class="primary-btn" id="add-btn">＋ Novo assunto</button>
+          </div>
+        </header>
+        <section class="summary-grid">
+          <article class="summary-card">
+            <span class="summary-icon purple">▦</span>
+            <div>
+              <small>Assuntos no edital</small
+              ><strong id="stat-total">0</strong>
+            </div>
+          </article>
+          <article class="summary-card">
+            <span class="summary-icon blue">◷</span>
+            <div>
+              <small>Em andamento</small><strong id="stat-progress">0</strong>
+            </div>
+          </article>
+          <article class="summary-card">
+            <span class="summary-icon green">✓</span>
+            <div>
+              <small>Etapas concluídas</small><strong id="stat-done">0</strong>
+            </div>
+          </article>
+          <article class="summary-card">
+            <span class="summary-icon orange">◎</span>
+            <div>
+              <small>Questões até a meta</small
+              ><strong id="stat-remaining">0</strong>
+            </div>
+          </article>
+        </section>
+        <div class="board-toolbar">
+          <div>
+            <strong id="board-caption">Todos os assuntos</strong
+            ><span id="board-subtitle"
+              >Acompanhe leitura, aulas e questões em cada assunto.</span
+            >
+          </div>
+          <select id="block-filter" aria-label="Filtrar bloco">
+            <option value="all">Todos os blocos</option>
+            <option value="I">Bloco I</option>
+            <option value="II">Bloco II</option>
+            <option value="III">Bloco III</option>
+          </select>
+        </div>
+        <section id="board" class="kanban"></section>
+        <section id="completed-view" class="completed-view hidden"></section>
+        <section id="topics-view" class="topics-view hidden"></section>
+        <footer>
+          Meta de pontuação: 500 questões por assunto · SQLite local neste
+          navegador
+        </footer>
+      </main>
+    </div>
+
+    <dialog id="topic-dialog">
+      <form method="dialog" class="dialog-head">
+        <div>
+          <span class="eyebrow" id="modal-kicker">BLOCO I</span>
+          <h2 id="modal-title">Assunto</h2>
+        </div>
+        <button class="icon-btn" aria-label="Fechar">✕</button>
+      </form>
+      <div class="dialog-body">
+        <p class="topic-description" id="modal-description"></p>
+        <div class="score-panel">
+          <div>
+            <small>Pontuação deste assunto</small
+            ><strong
+              ><span id="modal-score">0</span
+              ><small> / 100 pontos</small></strong
+            >
+          </div>
+          <div class="score-ring" id="score-ring">
+            <span id="modal-score-ring">0%</span>
+          </div>
+        </div>
+        <div class="field-block">
+          <div class="field-title">
+            <label for="reading">Leitura do material</label
+            ><strong id="reading-label">0%</strong>
+          </div>
+          <input
+            id="reading"
+            type="range"
+            min="0"
+            max="100"
+            step="5"
+            value="0"
+          /><small
+            >Avance conforme concluir a leitura ou revisão do
+            PDF/material.</small
+          >
+        </div>
+        <div class="field-block">
+          <div class="field-title">
+            <label for="lessons-done">Aulas do Estratégia assistidas</label
+            ><strong><span id="lessons-label">0</span> aulas</strong>
+          </div>
+          <div class="number-row">
+            <input id="lessons-done" type="number" min="0" value="0" /><span
+              >de</span
+            ><input id="lessons-total" type="number" min="0" value="0" /><span
+              >aulas</span
+            >
+          </div>
+          <small
+            >Informe quantas aulas existem no curso e quantas você já
+            assistiu.</small
+          >
+        </div>
+        <div class="field-block">
+          <div class="field-title">
+            <label for="questions">Questões resolvidas</label
+            ><strong><span id="questions-label">0</span> / 500</strong>
+          </div>
+          <input id="questions" type="number" min="0" step="1" value="0" />
+          <div class="progress-track question-track">
+            <i id="question-bar"></i>
+          </div>
+          <small
+            >A pontuação de questões cresce progressivamente até 500
+            questões.</small
+          >
+        </div>
+        <div class="field-block">
+          <label for="topic-status">Etapa atual</label>
+          <select id="topic-status">
+            <option value="todo">A fazer</option>
+            <option value="doing">Em andamento</option>
+            <option value="review">Revisar</option>
+            <option value="done">Concluído</option>
+          </select>
+        </div>
+        <div class="field-block">
+          <label for="topic-notes">Anotações / pontos de atenção</label
+          ><textarea
+            id="topic-notes"
+            rows="3"
+            placeholder="Registre dificuldades, conceitos para revisar, links..."
+          ></textarea>
+        </div>
+      </div>
+      <div class="dialog-actions">
+        <button class="danger-btn" id="delete-topic">Excluir assunto</button
+        ><span></span
+        ><button class="secondary-btn" id="cancel-modal">Cancelar</button
+        ><button class="primary-btn" id="save-topic">Salvar alterações</button>
+      </div>
+    </dialog>
+
+    <dialog id="new-dialog">
+      <form method="dialog" class="dialog-head">
+        <div>
+          <span class="eyebrow">PERSONALIZAÇÃO</span>
+          <h2>Novo assunto</h2>
+        </div>
+        <button class="icon-btn">✕</button>
+      </form>
+      <div class="dialog-body">
+        <label
+          >Nome do assunto<input id="new-title" placeholder="Ex.: Kubernetes"
+        /></label>
+        <label
+          >Bloco<select id="new-block">
+            <option value="I">Bloco I</option>
+            <option value="II">Bloco II</option>
+            <option value="III">Bloco III</option>
+            <option value="Extra">Extra edital</option>
+          </select></label
+        >
+        <label
+          >Tópico / disciplina<input
+            id="new-section"
+            placeholder="Ex.: Arquitetura de aplicações"
+        /></label>
+      </div>
+      <div class="dialog-actions">
+        <span></span
+        ><button class="secondary-btn" id="cancel-new">Cancelar</button
+        ><button class="primary-btn" id="create-topic">Adicionar</button>
+      </div>
+    </dialog>
+    <div class="toast" id="toast"></div>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/sql-wasm.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>
